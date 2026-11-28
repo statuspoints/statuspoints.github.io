@@ -105,6 +105,23 @@ export default [
   { name: 'A comparison with “vs”', text: 'Delta 84,250 miles vs United 112,450 miles', rows: [] },
   { name: 'One or the other', text: 'Delta 70,000 miles or United 60,000 miles', rows: [] },
   { name: 'Household: one program per person isn’t two programs', text: 'Delta SkyMiles — Pat 84,250 miles\nDelta SkyMiles — Lee 12,400 miles', rows: [] },
+  // ---------- The Amex dashboard: tiles with the number above the name (made-up numbers) ----------
+  { name: 'Amex dashboard tiles, stacked: both programs, each waiting (paired by position)', text: '84,120\nMembership Rewards® Points\n2 Accounts\n18,450\nDelta SkyMiles®\nLoyalty Account Number: 9012345678\nDelta SkyMiles® Gold Card ••••12345',
+    rows: [['amex', 84120, false], ['delta', 18450, false]], why: { amex: ['above'], delta: ['above'] } },
+  { name: 'Amex dashboard tiles, stacked, without ®', text: '84,120\nMembership Rewards Points\n2 Accounts\n18,450\nDelta SkyMiles\nLoyalty Account Number: 9012345678\nDelta SkyMiles Gold Card ••••12345',
+    rows: [['amex', 84120, false], ['delta', 18450, false]] },
+  { name: 'Amex dashboard tiles side by side, read as one line each', text: '84,120 18,450\nMembership Rewards® Points Delta SkyMiles®\nLoyalty Account Number: 9012345678\n2 Accounts Delta SkyMiles® Gold Card ••••12345',
+    rows: [['amex', 84120, false], ['delta', 18450, false]], why: { amex: ['above'] } },
+  { name: 'Amex dashboard tiles, OCR noise (Rewards\' Points, 18.450, icons)', text: '✈\n84,120\nMembership Rewards\' Points\n2 Accounts (i)\n✈\n18.450\nDelta SkyMiles®\nLoyalty Account Number: 9012345678\nDelta SkyMiles® Gold Card ••••12345',
+    rows: [['amex', 84120, false], ['delta', 18450, false]] },
+  { name: 'Amex dashboard tiles side by side, OCR noise', text: '84,120 18.450\nMembership Rewards\' Points Delta SkyMiles\nLoyalty Account Number: 9012345678\n2 Accounts (i) Delta SkyMiles Gold Card •••12345',
+    rows: [['amex', 84120, false], ['delta', 18450, false]] },
+  { name: 'Amex tiles cropped small, as the reader read them (letters off, side by side)', text: '84,120 18,450\nMembership Rewarcs® Points Detta Skyliles®\n__ Ll [| Delta SkyMiles ® Gold Card «12345',
+    rows: [['amex', 84120, false], ['delta', 18450, false]], why: { amex: ['above', 'near'] } },
+  { name: 'Amex tiles cropped small and compressed, as read', text: '84,120 18,450\nMembership Rewarcds® Points Delta Skytdlies®\n= Ea ea] Delta Skyflles® Gold Cand =-123485',
+    rows: [['amex', 84120, false], ['delta', 18450, false]] },
+  { name: 'Numbers above names with the first name cut off: read so, but they wait', text: '84,250\nHilton Honors\n212,500\nMarriott Bonvoy',
+    rows: [['hilton', 84250, false], ['marriott', 212500, false]], truth: {} },
   // ---------- A reviewer’s 77 made-up pages (prices, households, look-alike names, units, layouts, partners, stale numbers) ----------
   // `truth`: the balances the user really holds on the page; no certain row may fall outside it (rows may wait).
   { name: "A01 hotel brands with brand last (chat recommendation)", text: "For Tokyo: Park Hyatt 45,000 points, Conrad by Hilton 95,000 points.",

@@ -1293,6 +1293,13 @@ export default [
   { name: 'Amex app, Delta card, with "Platinum Card" in the card list: no Platinum Medallion', text: `American Express\nMembership Rewards\nSkyMiles® Gold Card\nSkyMiles 48,200\nPlatinum Card`,
     expect: { program: 'delta', balance: 48200, tier: null } },
   { name: '…nor from the card list above the Delta card’s miles', text: `American Express\nDelta SkyMiles® Reserve Card\nSkyMiles 88,430\nPlatinum Card\nMembership Rewards Points 212,480`, expect: { program: 'delta', tier: null } },
+  // The Amex dashboard read as one program: Delta's "Loyalty Account Number" under Delta's name is never Amex's, and a
+  // card's masked last five digits ("••••12345") are never a balance.
+  { name: 'Amex dashboard tiles: Delta’s loyalty number under Delta’s name isn’t Amex’s', text: `84,120\nMembership Rewards® Points\n2 Accounts\n18,450\nDelta SkyMiles®\nLoyalty Account Number: 9012345678\nDelta SkyMiles® Gold Card ••••12345`,
+    expect: { program: 'amex', balance: 84120, member: null } },
+  { name: '…nor when both tiles’ names read as one line over it', text: `84,120 18,450\nMembership Rewards® Points Delta SkyMiles®\nLoyalty Account Number: 9012345678\n2 Accounts Delta SkyMiles® Gold Card ••••12345`,
+    expect: { program: 'amex', balance: 84120, member: null } },
+  { name: 'Near miss: a member number under the program’s own name still reads', text: `Delta SkyMiles®\nLoyalty Account Number: 9012345678\n18,450 miles`, expect: { program: 'delta', balance: 18450, member: '9012345678' } },
   { name: 'Near miss: Turkish’s own "Elite Card" is still the level', text: `Miles&Smiles\nElite Card\nMiles 14,200`, expect: { program: 'turkish', balance: 14200, tier: 'Elite' } },
   { name: 'Near miss: …also with an Amex offer on the page ("Earn miles with your Amex")', text: `Turkish Airlines\nMiles&Smiles\nClassic Card\nMiles 14,200\nEarn miles with your Amex`, expect: { program: 'turkish', tier: 'Classic' } },
   { name: 'Hilton: "Reward stays 2" isn’t this year’s stays', text: `Hilton Honors\nGold\n52,300 Points\nReward stays 2\nNights 18\nStays 7`, expect: { program: 'hilton', progress: 18, alt: 7 } },

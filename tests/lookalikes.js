@@ -6,7 +6,7 @@
 // Harder copies: m.run(m.pages, { scale: 0.5 }) (a low-resolution screenshot), { jpeg: 0.5 } (compressed),
 // { font: 'Georgia, serif' } or { light: true } (thin text) — any mix.
 // 80 account pages (31 programs), 11 voucher pages (`expect.vouchers`: each voucher's name and end date, in order;
-// with `program` too when the page also shows an account), and 8 pages listing several programs' balances
+// with `program` too when the page also shows an account), and 12 pages listing several programs' balances
 // (`expect.balances`: [program id, balance, the name its row shows], in order). It never applies a read (each card is closed), and setUp()
 // is for a test browser only.
 
@@ -380,6 +380,33 @@ export const pages = [
     text: [t('Hotels', 60, 150, 56, 700), t('IHG One Rewards 40,210 points', 60, 300, 40), t('Marriott Bonvoy 156,000 points', 60, 400, 40), t('World of Hyatt 61,200 points', 60, 500, 40),
       t('British Airways Club 22,000 Avios', 60, 650, 40)],
     expect: { balances: [['ihg', 40210, 'IHG One Rewards'], ['marriott', 156000, 'Marriott Bonvoy'], ['hyatt', 61200, 'World of Hyatt'], ['ba', 22000, 'British Airways Club']] } },
+  // The Amex website's dashboard (made-up numbers): two light-blue tiles side by side, each an icon, the balance over
+  // the program's name, then its own lines.
+  { name: 'Amex website dashboard, two tiles side by side', w: 1440, h: 560, bg: '#f7f8f9', rects: [[0, 0, 1440, 84, '#00175a'], [40, 130, 660, 360, '#e6f0fa'], [740, 130, 660, 360, '#e6f0fa'],
+    [70, 160, 44, 44, '#006fcf'], [770, 160, 44, 44, '#006fcf'], [70, 400, 58, 38, '#b7a165'], [770, 410, 58, 38, '#7a1f2b']],
+    text: [t('AMERICAN EXPRESS', 40, 54, 26, 700, W), t('84,120', 70, 270, 46, 700), t('Membership Rewards® Points', 70, 318, 21, 400, '#333'), t('2 Accounts', 144, 427, 19, 400, '#333'),
+      t('18,450', 770, 270, 46, 700), t('Delta SkyMiles®', 770, 318, 21, 400, '#333'), t('Loyalty Account Number: 9012345678', 770, 356, 17, 400, '#555'),
+      t('Delta SkyMiles® Gold Card ••••12345', 844, 437, 19, 400, '#333')],
+    expect: { balances: [['amex', 84120, 'Amex Membership Rewards'], ['delta', 18450, 'Delta SkyMiles']] } },
+  { name: 'Amex dashboard on a phone, tiles stacked', w: 1170, h: 1500, bg: '#f7f8f9', rects: [[40, 120, 1090, 520, '#e6f0fa'], [40, 700, 1090, 640, '#e6f0fa'],
+    [80, 160, 72, 72, '#006fcf'], [80, 740, 72, 72, '#006fcf'], [80, 520, 92, 60, '#b7a165'], [80, 1230, 92, 60, '#7a1f2b']],
+    text: [t('84,120', 80, 330, 72, 700), t('Membership Rewards® Points', 80, 400, 36, 400, '#333'), t('2 Accounts', 196, 562, 32, 400, '#333'),
+      t('18,450', 80, 910, 72, 700), t('Delta SkyMiles®', 80, 980, 36, 400, '#333'), t('Loyalty Account Number: 9012345678', 80, 1050, 30, 400, '#555'),
+      t('Delta SkyMiles® Gold Card ••••12345', 196, 1272, 32, 400, '#333')],
+    expect: { balances: [['amex', 84120, 'Amex Membership Rewards'], ['delta', 18450, 'Delta SkyMiles']] } },
+  // The same two tiles cropped small, as a user did (about 380 x 125, names in 7px type), and at twice that size.
+  { name: 'Amex tiles cropped small (380 x 125)', w: 380, h: 125, bg: '#ffffff', rects: [[4, 4, 182, 117, '#e6f0fa'], [194, 4, 182, 117, '#e6f0fa'],
+    [12, 10, 14, 14, '#2f6fd8'], [202, 10, 14, 14, '#2f6fd8'], [12, 86, 20, 13, '#b7a165'], [202, 94, 20, 13, '#7a1f2b']],
+    text: [t('84,120', 12, 48, 17, 700), t('Membership Rewards® Points', 12, 62, 7, 400, '#1f5fbf'), t('2 Accounts (i)', 36, 96, 7, 400, '#333'),
+      t('18,450', 202, 48, 17, 700), t('Delta SkyMiles®', 202, 62, 7, 400, '#1f5fbf'), t('Loyalty Account Number: 9012345678', 202, 74, 5, 400, '#777'),
+      t('Delta SkyMiles® Gold Card ••••12345', 226, 104, 7, 400, '#333')],
+    expect: { balances: [['amex', 84120, 'Amex Membership Rewards'], ['delta', 18450, 'Delta SkyMiles']] } },
+  { name: 'Amex tiles cropped small, at 2x (760 x 250)', w: 760, h: 250, bg: '#ffffff', rects: [[8, 8, 364, 234, '#e6f0fa'], [388, 8, 364, 234, '#e6f0fa'],
+    [24, 20, 28, 28, '#2f6fd8'], [404, 20, 28, 28, '#2f6fd8'], [24, 172, 40, 26, '#b7a165'], [404, 188, 40, 26, '#7a1f2b']],
+    text: [t('84,120', 24, 96, 34, 700), t('Membership Rewards® Points', 24, 124, 14, 400, '#1f5fbf'), t('2 Accounts (i)', 72, 192, 14, 400, '#333'),
+      t('18,450', 404, 96, 34, 700), t('Delta SkyMiles®', 404, 124, 14, 400, '#1f5fbf'), t('Loyalty Account Number: 9012345678', 404, 148, 10, 400, '#777'),
+      t('Delta SkyMiles® Gold Card ••••12345', 452, 208, 14, 400, '#333')],
+    expect: { balances: [['amex', 84120, 'Amex Membership Rewards'], ['delta', 18450, 'Delta SkyMiles']] } },
 ];
 
 export function draw(page, variant = {}) {

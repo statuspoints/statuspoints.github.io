@@ -11,6 +11,7 @@ import cases from './multi-cases.mjs';
 import scanCases from './scan-cases.mjs';
 import voucherCases from './voucher-cases.mjs';
 import { pages } from './lookalikes.js';
+import tileAttacks from './multi-tile-attacks.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const html = readFileSync(`${root}index.html`, 'utf8');
@@ -105,7 +106,10 @@ check('at least 40 made-up pages, positives and negatives', [cases.length >= 40,
 
 // The one page among the reader's cases that truly shows two programs' balances (an Amex page with a Delta card's
 // SkyMiles and the Membership Rewards points), with what it reads.
-const truly = { '…nor from the card list above the Delta card’s miles': [['delta', 88430, false], ['amex', 212480, false]] }; // waits: its card list is more than balances
+const truly = { '…nor from the card list above the Delta card’s miles': [['delta', 88430, false], ['amex', 212480, false]], // waits: its card list is more than balances
+  // The Amex dashboard's two tiles (number above name): both programs, waiting.
+  'Amex dashboard tiles: Delta’s loyalty number under Delta’s name isn’t Amex’s': [['amex', 84120, false], ['delta', 18450, false]],
+  '…nor when both tiles’ names read as one line over it': [['amex', 84120, false], ['delta', 18450, false]] };
 const split = [];
 for (const c of scanCases) {
   for (const [k, t] of [c.text, ...(c.passes || []).map((p) => (typeof p === 'string' ? p : p.text))].entries()) {
@@ -114,8 +118,8 @@ for (const c of scanCases) {
     if (rows.length && JSON.stringify(rows) !== JSON.stringify(truly[c.name])) split.push(`${c.name}${k ? ` (reading ${k})` : ''}: ${JSON.stringify(rows)}`);
   }
 }
-check(`none of the ${scanCases.length} one-program scan cases is read as several programs (except the Amex page above)`, split, []);
-check('…and that Amex page reads both of its balances', brief(R.find(scanCases.find((c) => truly[c.name]).text)), Object.values(truly)[0]);
+check(`none of the ${scanCases.length} one-program scan cases is read as several programs (except the pages above that truly show two)`, split, []);
+for (const [name, want] of Object.entries(truly)) check(`…and “${name}” reads both of its balances`, brief(R.find(scanCases.find((c) => c.name === name).text)), want);
 check(`none of the ${voucherCases.length} voucher pages is read as several programs`, voucherCases.filter((c) => R.find(c.text).length).map((c) => c.name), []);
 // A look-alike page's words in reading order (top to bottom, then left to right), and column by column.
 const asRead = (p) => {
@@ -519,6 +523,100 @@ const CHAT = 'Delta 84,250 miles, Hilton 212,500 points, Marriott 156,000 points
   api.showLoot(shot('Delta 84,250 miles, Hilton 212,500 points'));
   api.collectNow();
   check('Confirm all: the toast says they’re up to date', done(), 'These 2 programs are up to date');
+}
+{ // The Amex dashboard: both tiles as rows, waiting (number above name); ticked, each saved to its own program, and
+  // Delta's loyalty number goes to Delta only.
+  reset([program('amex'), program('delta')], { balances: { amex: 80000, delta: 17000 } });
+  api.showLoot(shot('84,120\nMembership Rewards® Points\n2 Accounts\n18,450\nDelta SkyMiles®\nLoyalty Account Number: 9012345678\nDelta SkyMiles® Gold Card ••••12345'));
+  check('Amex dashboard: “Found 2 programs”, both rows waiting with the reason, no countdown', [title(), api.playing.many.map((it) => [it.row.id, it.vals.balance, it.on]), shown.countdowns,
+    rowsText().some((t) => t.includes('its number is above its name on the screen — is it this program’s?'))],
+    ['Found 2 programs on this page', [['amex', 84120, false], ['delta', 18450, false]], 0, true]);
+  api.setManyRow(0, { on: true });
+  api.setManyRow(1, { on: true });
+  api.collectNow();
+  check('…ticked and updated: each balance to its own program; Delta’s number to Delta, none to Amex', [bal('amex'), bal('delta'), api.state.members.delta, api.state.members.amex ?? null],
+    [84120, 18450, '9012345678', null]);
+}
+{ // The same tiles cropped small, as the real text reader read them (both readings, letters off): both programs,
+  // waiting; nothing of Delta's goes to Amex.
+  const small = { text: '', passes: [{ text: 'O\n84,120\n\nMembership Rewarcs® Poms\n\nBl 2 ccounts gy\n\nO\n18,450\n\nDelta SkyMilles®\n\n| EET\n\n“ess] 2385\n', lines: [] },
+    { text: '84,120 18,450\nMembership Rewarcs® Points Detta Skyliles®\n__ Ll [| Delta SkyMiles ® Gold Card «12345\n', lines: [] }], width: 380, height: 125 };
+  small.text = small.passes[0].text;
+  reset([program('amex'), program('delta')], { balances: { amex: 200000, delta: 60000 } }); // far from the page: no confirming
+  api.showLoot(small);
+  check('the small crop as read: both programs, each with its own number, waiting', [title(), api.playing.many.map((it) => [it.row.id, it.vals.balance, it.on])],
+    ['Found 2 programs on this page', [['amex', 84120, false], ['delta', 18450, false]]]);
+  const smallJpeg = { text: '', passes: [{ text: '& |\n84,120 18,450\n\nMembership Rewarcds® Points Delta Skyflles®\n\nBz ccounts gy\n\nI o:to siptanesm Goic car 12388\n', lines: [] },
+    { text: '84,120 18,450\nMembership Rewarcds® Points Delta Skytdlies®\n= Ea ea] Delta Skyflles® Gold Cand =-123485\n', lines: [] }], width: 380, height: 125 };
+  smallJpeg.text = smallJpeg.passes[0].text;
+  reset([program('amex'), program('delta')], { balances: { amex: 200000, delta: 60000 } });
+  api.showLoot(smallJpeg);
+  check('…compressed as well: still both, each its own number', api.playing.many.map((it) => [it.row.id, it.vals.balance, it.on]), [['amex', 84120, false], ['delta', 18450, false]]);
+  // Tiles the reader can't pair (one name unreadable): the one-program card asks, never updating by itself.
+  reset([program('amex'), program('delta')], { balances: { amex: 80000, delta: 17000 } });
+  api.showLoot(shot('84,120\nXqvz Rtwo Ploms\n18,450\nDelta SkyMiles'));
+  check('tiles the reader can’t pair: the one-program card says the page has numbers over more than one name, and waits', [api.playing.many, shown.countdowns, rowsText().some((t) => t.includes('this page shows numbers over more than one name'))], [null, 0, true]);
+}
+{ // Tiles confirmed by your saved balances: both close to what's saved (and not the other way round), the member
+  // number the saved one, nothing else on the page — they update by themselves. Otherwise they wait, as before.
+  const DASH = '84,120\nMembership Rewards® Points\n2 Accounts\n18,450\nDelta SkyMiles®\nLoyalty Account Number: 9012345678\nDelta SkyMiles® Gold Card ••••12345';
+  const JOINED = '84,120 18,450\nMembership Rewards® Points Delta SkyMiles®\nLoyalty Account Number: 9012345678\n2 Accounts Delta SkyMiles® Gold Card ••••12345';
+  const near = (extra = {}) => reset([program('amex'), program('delta'), program('chase'), program('hilton')], { balances: { amex: 82000, delta: 18000, chase: 130000, hilton: 200000 }, members: { delta: '9012345678' }, ...extra });
+  const on = () => api.playing.many.map((it) => [it.row.id, it.vals.balance, it.on]);
+  near();
+  api.showLoot(shot(DASH));
+  check('dashboard, saved balances near (82,000 / 18,000): both rows ticked, counting down', [on(), shown.countdowns, label()], [[['amex', 84120, true], ['delta', 18450, true]], 1, 'Update all']);
+  api.collectNow();
+  check('…updated by itself: each to its own program; Amex has no member number', [bal('amex'), bal('delta'), api.state.members.amex ?? null, api.state.members.delta], [84120, 18450, null, '9012345678']);
+  near();
+  api.showLoot(shot(JOINED));
+  check('…tiles read side by side: both ticked', on(), [['amex', 84120, true], ['delta', 18450, true]]);
+  near();
+  api.showLoot({ text: 'O\n84,120\n\nMembership Rewarcs® Poms\n\nBl 2 ccounts gy\n\nO\n18,450\n\nDelta SkyMilles®\n\n| EET\n\n“ess] 2385\n',
+    passes: [{ text: 'O\n84,120\n\nMembership Rewarcs® Poms\n\nBl 2 ccounts gy\n\nO\n18,450\n\nDelta SkyMilles®\n\n| EET\n\n“ess] 2385\n', lines: [] },
+      { text: '84,120 18,450\nMembership Rewarcs® Points Detta Skyliles®\n__ Ll [| Delta SkyMiles ® Gold Card «12345\n', lines: [] }], width: 380, height: 125 });
+  check('…the small crop as the reader read it: the reading that pairs them has no marker under Amex’s tile, so both wait', on(), [['amex', 84120, false], ['delta', 18450, false]]);
+  near();
+  api.showLoot({ text: '', passes: [{ text: '_\n84,120\n\nMembership Rewards® Points\n\n2 Accounts\n\n_\n18,450\n\nDelta SkyMiles®\n\nLoyalty Account Number: 9012345678\n\nBl oetta SkyMiles® Gold Card ++++12345\n', lines: [] }], width: 1170, height: 1500 });
+  check('…the phone page as the reader read it (its card line a word off): both ticked', on(), [['amex', 84120, true], ['delta', 18450, true]]);
+  near();
+  api.showLoot(shot('[]\n84,120\n\nMembership Rewards® Points\n\nI 2 Accounts ()\n\n[]\n18,450\n\nDelta SkyMiles®\n\nLoyalty Account Number: 9012345678\n\nIl o<tz siyMies® Gold Gard -+++12345'));
+  check('…a card line with no name readable: not confirmed, both wait', on().map((x) => x[2]), [false, false]);
+  near({ balances: { amex: 248000, delta: 84000 } });
+  api.showLoot(shot(DASH));
+  check('saved balances far from the page (248,000 / 84,000): both wait', on(), [['amex', 84120, false], ['delta', 18450, false]]);
+  near({ balances: { amex: 18000, delta: 82000 } });
+  api.showLoot(shot(DASH));
+  check('saved balances that fit only the numbers swapped: both wait', on(), [['amex', 84120, false], ['delta', 18450, false]]);
+  near({ balances: { amex: 50000, delta: 52000 } });
+  api.showLoot(shot('51,000\nMembership Rewards® Points\n2 Accounts\n50,500\nDelta SkyMiles®'));
+  check('two balances so close either pairing fits: both wait', on().map((x) => x[2]), [false, false]);
+  near({ members: { delta: '5555555555' } });
+  api.showLoot(shot(DASH));
+  check('a Delta member number that isn’t the saved one: both wait', on().map((x) => x[2]), [false, false]);
+  near();
+  api.showLoot(shot(`${DASH}\nEarn 3X on dining`));
+  check('anything else on the page (an offer line): both wait', on().map((x) => x[2]), [false, false]);
+  reset([program('amex'), program('delta'), { ...program('delta'), id: 'delta-2', who: 'Sam' }], { balances: { amex: 82000, delta: 18000, 'delta-2': 18200 }, members: { delta: '9012345678' } });
+  api.showLoot(shot(DASH));
+  check('two Delta accounts on your list: nothing confirmed', on().map((x) => x[2]), [false, false]);
+  // A name-over-number list cut at the top reads as tiles too; its shifted pairs don't fit the saved balances.
+  reset([program('hilton'), program('marriott')], { balances: { hilton: 212000, marriott: 156000 } });
+  api.showLoot(shot('84,250\nHilton Honors\n212,500\nMarriott Bonvoy'));
+  check('a cropped Hilton / Marriott list: shifted pairs don’t fit, so both wait', on(), [['hilton', 84250, false], ['marriott', 212500, false]]);
+}
+{ // Attacks on the saved-balance confirmation (tests/multi-tile-attacks.mjs), each with its saved state: no row is ever
+  // ticked with a number that isn't that program's real balance on the page.
+  const ticked = [];
+  for (const c of tileAttacks) {
+    reset(c.progs.map(program), { balances: c.bal, members: c.members || {} });
+    api.showLoot(shot(c.t));
+    for (const it of api.playing.many || []) if (it.on && !c.amb && c.truth[it.row.id] !== it.vals.balance) ticked.push(`${c.n}: ${it.row.id} ${it.vals.balance}`);
+  }
+  check(`none of the ${tileAttacks.length} attack pages ticks a row with a number that isn’t its program’s`, ticked, []);
+  reset(['amex', 'delta'].map(program), { balances: { amex: 82000, delta: 18000 }, members: { delta: '9012345678' } });
+  api.showLoot(shot(tileAttacks.find((c) => c.n.startsWith('T25')).t));
+  check('…and the real dashboard still updates both by itself', api.playing.many.map((it) => it.on), [true, true]);
 }
 { // A page about one program still gets the one-program card.
   reset([program('delta'), program('hilton')], { balances: { delta: 80000 } });

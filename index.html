@@ -5714,7 +5714,7 @@ var siteLock = (function () {
       .replace(/\bloyaty\b/gi, 'Loyalty').replace(/\bqualifying rights\b/gi, 'Qualifying nights').replace(/\bqualifying pants\b/gi, 'Qualifying points')
       .replace(/\b(?:award|foward)[ \t]+mies\b/gi, 'Award miles').replace(/\b(?:ufetime|lfetime)\b/gi, 'Lifetime').replace(/\bava(?:il|li|i|l)able\b/gi, 'Available').replace(/\bbalance[ \t]+s[oa]c\b/gi, 'balance SQC')
       // A card's masked last four ("(...4417)", "•••• 1009", "xxxx7731") read as "ending 4417", never a balance.
-      .replace(/(?:(?:[•●*]{2,}|\b[xX]{2,})[•●*xX \t]*|(?:\.{2,}|…)[•●*xX]*)(\d{4})(?![\d,])/g, 'ending $1')
+      .replace(/(?:(?:[•●*]{2,}|\b[xX]{2,})[•●*xX \t]*|(?:\.{2,}|…)[•●*xX]*)(\d{4,5})(?![\d,])/g, 'ending $1')
       // A thousands comma misread as a mark ("128 »400", "57’900"): a comma again.
       .replace(/\b(\d{1,3})[ \t]?[»«’'‚;][ \t]?(\d{3})(?![\d,])/g, '$1,$2')
       .replace(/[®™©•·|]/g, ' ')
@@ -6391,6 +6391,16 @@ var siteLock = (function () {
       const labelLine = lower.slice(lineStart, m.index + m[0].length);
       const names = (id) => (SCAN_SIGNS[id] || []).some((s) => s.length >= 4 && !SCAN_ISSUERS.has(s) && signIn(s, labelLine));
       if (programId && !names(programId) && Object.keys(SCAN_SIGNS).some((id) => id !== programId && names(id))) continue;
+      // …or names neither, under another program's tile — its name under a number alone ("18,450" / "Delta SkyMiles" /
+      // "Loyalty Account Number: 901…" on the Amex dashboard read as Membership Rewards, or both tiles' names read as one
+      // line under "84,120 18,450"): never this one's.
+      // Only a tile's name — a number alone on the line over it ("18,450" / "Delta SkyMiles"); a program merely mentioned
+      // ("United MileagePlus RewardsPlus" on a Marriott page) leaves the number to the page's program.
+      const upper = lower.slice(0, Math.max(0, lineStart - 1)).split('\n').filter((l) => l.trim()).reverse();
+      const above = upper[0] || '';
+      const tiled = /^[\s\d,.]*\d[\s\d,.]*$/.test(upper[1] || '');
+      const namesAbove = (id) => tiled && !/\d/.test(above) && (SCAN_SIGNS[id] || []).some((s) => s.length >= 4 && !SCAN_ISSUERS.has(s) && !SCAN_CURRENCIES.has(s) && signIn(s, above));
+      if (programId && !names(programId) && Object.keys(SCAN_SIGNS).some((id) => id !== programId && namesAbove(id))) continue;
       // Mostly digits, or under a plain label ("Member number TPK4Z2M", "AAdvantage # X9K4T27") a code of capitals and digits.
       const plainLabel = /member|number|#|n\S{1,3}m[eé]ro|nummer/i.test(m[0].slice(0, m[0].length - m[2].length));
       const code = plainLabel && /^[A-Z0-9]{6,12}$/.test(id) && (id.match(/\d/g) || []).length >= 2 && /[A-Z]/.test(id);
@@ -7739,6 +7749,17 @@ var siteLock = (function () {
       const hit = multiSigns.find(([, , s]) => !s.includes(' ') && s.length >= 6 && nearWord(m[0], s));
       if (hit) taken.push({ at: m.index, end, id: hit[1], sign: hit[2], near: true });
     }
+    // A name of two words or more, each word one letter off at most and long ones only ("Membership Rewarcs").
+    for (const [, id, sign] of multiSigns) {
+      const parts = sign.split(' ');
+      if (parts.length < 2 || parts.some((w) => w.length < 5)) continue;
+      const re = new RegExp(`(?<![a-z])${parts.map(() => '([a-z]{4,})').join('[^a-z\\n]{1,3}')}(?![a-z])`, 'g');
+      for (const m of lower.matchAll(re)) {
+        const end = m.index + m[0].length;
+        if (!free(m.index, end) || !parts.every((w, j) => nearWord(m[j + 1], w)) || parts.every((w, j) => m[j + 1] === w)) continue;
+        taken.push({ at: m.index, end, id, sign, near: true });
+      }
+    }
     taken.sort((a, b) => a.at - b.at);
     const out = [];
     for (const t of taken) {
@@ -7773,7 +7794,7 @@ var siteLock = (function () {
     const own = id ? multiOwnWords(id) : { words: new Set(), levels: [] };
     for (const a of own.levels) t = t.split(` ${a} `).join(' @ ');
     t = t.replace(/ @ (?:status|tier|level|elite|member)(?= )/g, ' @');
-    const words = t.split(' ').filter((w) => w && w !== '@');
+    const words = t.split(' ').filter((w) => w && w !== '@' && /[a-z0-9]/.test(w)); // a stray mark ("Rewards' Points") isn't a word
     const ok = words.every((w) => MULTI_FILLER.has(w) || own.words.has(w));
     const units = words.filter((w) => MULTI_UNIT_WORD.test(w)).map(multiUnit);
     return { ok, unit: units.length ? units[units.length - 1] : '', worded: words.some((w) => /^(?:balances?|available|avail|redeemable|spendable|total)$/.test(w)) };
@@ -7987,6 +8008,154 @@ var siteLock = (function () {
   // Two member numbers are the same one whatever their letter case, spaces or dashes ("514807263k", "938 172 6450").
   const multiMemberKey = (m) => String(m || '').toUpperCase().replace(/[\s-]+/g, '');
   const multiSameMember = (a, b) => !!a && !!b && multiMemberKey(a) === multiMemberKey(b);
+  // The numbers of tiles with a number over a name — a line of only numbers right over a line of words that isn't just a
+  // caption, at least one naming a program, even with a letter off ("84,120" / "Membership Rewarcs Poms", "18,450" /
+  // "Delta SkyMiles"). A caption ("84,250" / "Miles available") isn't a tile's name.
+  function tileNumbers(raw) {
+    const lines = cleanScanText(String(raw || '')).split('\n').map((l) => l.trim()).filter(Boolean);
+    const out = [];
+    let named = false;
+    lines.forEach((l, i) => {
+      const next = lines[i + 1];
+      const nums = multiAmounts(l).filter((a) => !a.money && !a.signed && !a.plain);
+      if (!next || !nums.length || /[a-z]{2,}/i.test(l.replace(/\b(?:points?|pts|miles?|mi|avios)\b/gi, ''))) return;
+      if (/\d/.test(next) || !/[a-z]{3,}/i.test(next) || multiFiller(next, null).ok) return; // words, not a caption
+      if (multiNames(next.toLowerCase()).length) named = true;
+      out.push(...nums.map((a) => a.value));
+    });
+    return named ? out : []; // at least one tile names a program ("Loyalty Points" over a count names none)
+  }
+  // Tiles with the number above the program's name: a line of only numbers (and units) right over a line naming as
+  // many programs and nothing else, paired in order — "84,120" / "Membership Rewards Points", or two tiles side by side
+  // read as "84,120 18,450" / "Membership Rewards Points Delta SkyMiles". A tile's own lines under its name ("2
+  // Accounts", "Loyalty Account Number: …", its card) go with it when tiles are stacked. Every row waits ('above').
+  function multiTiles(lines) {
+    const out = [];
+    const at = lines.map((l, i) => (l ? i : -1)).filter((i) => i >= 0);
+    for (let k = 0; k + 1 < at.length; k++) {
+      const line = lines[at[k]];
+      const next = lines[at[k + 1]];
+      const amounts = multiAmounts(line);
+      if (!amounts.length || amounts.some((a) => a.money || a.signed || (a.plain && a.value >= 1000)) || multiNames(line.toLowerCase()).length) continue;
+      const gaps = [line.slice(0, amounts[0].start), ...amounts.map((a, j) => line.slice(a.end, j + 1 < amounts.length ? amounts[j + 1].start : line.length))];
+      if (!gaps.every((g) => multiFiller(g, null).ok) || MULTI_DEMOTED.test(next.toLowerCase()) || MULTI_VOUCHER.test(next.toLowerCase())) continue;
+      const names = multiNames(next.toLowerCase());
+      if (names.length !== amounts.length || new Set(names.map((n) => n.id)).size !== names.length) continue;
+      const segs = names.map((n, j) => next.slice(n.end, j + 1 < names.length ? names[j + 1].at : next.length));
+      // Small type read with a letter off ("Rewarcs", "Detta"): a word one letter from a named program's own word is
+      // still that word here (the rows wait either way).
+      const ownNear = names.flatMap((n) => [...multiOwnWords(n.id).words, ...MULTI_FILLER].filter((w) => w.length >= 5));
+      // One more word per name that small type made unreadable ("Skyflles"), never a word about prices or moving points.
+      const loose = (g, id) => {
+        const left = normTier(g).split(' ').filter((w) => w && !ownNear.some((o) => nearWord(w, o)));
+        const odd = left.filter((w) => !multiFiller(w, id).ok);
+        return odd.length <= 1 && !odd.some((w) => /^\d/.test(w)) && !MULTI_DEMOTED.test(odd.join(' ')) && !MULTI_OFFERS.test(odd.join(' '));
+      };
+      if (!loose(next.slice(0, names[0].at), null) || !segs.every((g, j) => loose(g, names[j].id))) continue;
+      // Stacked: the tile's own lines run to the next number line.
+      const end = at.findIndex((i, j) => j > k + 1 && multiAmounts(lines[i]).length && !multiNames(lines[i].toLowerCase()).length);
+      const own = names.length === 1 ? lines.slice(at[k + 1], end > 0 ? at[end] : lines.length).filter(Boolean).join('\n') : next;
+      amounts.forEach((a, j) => {
+        const n = names[j];
+        const u = multiUnitAfter(gaps[j + 1]);
+        const unit = (u && u.unit) || multiFiller(segs[j], n.id).unit || MULTI_NAME_UNITS[n.signs.find((sg) => MULTI_NAME_UNITS[sg])] || '';
+        out.push({ id: n.id, balance: a.value, unit, worded: false, how: 'above', near: n.near, li: at[k], nl: at[k + 1], ownEnd: names.length === 1 && end > 0 ? at[end] : (names.length === 1 ? lines.length : at[k + 1] + 1),
+          nameText: next.slice(n.at, n.end), text: own, check: ['above'] });
+      });
+      k++;
+    }
+    return out;
+  }
+  // Whether a page of number-over-name tiles has nothing else on it: each line a tile's number or name line, the
+  // phone's status bar or a plain heading, a heading naming one of its programs (the issuer's logo), or a tile's own
+  // extra line — "2 Accounts", "(i)", a member number (under its own program's name it must be that program's saved
+  // number; in tiles read side by side, one saved for one of them), or a card of a tile's program with its masked
+  // last digits ("Delta SkyMiles Gold Card ••••12345"). Marks an icon read as ("O", "[1", "nN") don't count.
+  const MULTI_TILE_WORDS = new Set(['card', 'gold', 'platinum', 'green', 'blue', 'business', 'reserve', 'accounts', 'account', 'ccounts', 'ending', 'loyalty', 'number', 'member', 'membership', 'no', 'id']);
+  function multiTileShape(lines, rows) {
+    const ids = [...new Set(rows.map((r) => r.id))];
+    const savedOf = (id) => (state.programs || []).filter((x) => catalogFor(x) && catalogFor(x).id === id).map((x) => (state.members || {})[x.id]).filter(Boolean);
+    const bar = multiStatusBar(lines);
+    const tileLines = new Set(rows.flatMap((r) => [r.li, r.nl]));
+    return lines.every((l, i) => {
+      if (!l || tileLines.has(i) || i === bar || multiChrome(l) || ids.some((id) => multiHeading(l, id))) return true;
+      if (MULTI_DEMOTED.test(l.toLowerCase()) || MULTI_OFFERS.test(l)) return false;
+      const names = multiNames(l.toLowerCase());
+      if (names.some((n) => !ids.includes(n.id))) return false;
+      let rest = l.toLowerCase();
+      for (const n of [...names].reverse()) rest = rest.slice(0, n.at) + ' ' + rest.slice(n.end);
+      // Its number: a member number belongs to the tile it sits in (stacked) or to one of the tiles (side by side).
+      const inTile = rows.find((r) => i > r.nl && i < r.ownEnd);
+      const allowedMembers = inTile ? savedOf(inTile.id) : ids.flatMap(savedOf);
+      const card = /\bcard\b/.test(rest);
+      for (const m of rest.matchAll(/\d[\d -]*\d|\d/g)) {
+        const digits = m[0].replace(/\D/g, '');
+        if (digits.length >= 6) { if (!allowedMembers.some((x) => multiSameMember(x, digits))) return false; }
+        else if (digits.length >= 4) { if (!card) return false; } // a card's last digits
+        else if (digits.length > 2) return false;
+        rest = rest.replace(m[0], ' ');
+      }
+      // A word one letter off one of the tile programs' own words or the card's ("oetta", "Gard") is that word.
+      const near = [...ids.flatMap((id) => [...multiOwnWords(id).words]), ...MULTI_TILE_WORDS].filter((w) => w.length >= 4);
+      const odd = normTier(rest).split(' ').filter(Boolean).filter((w) => !(w.length <= 2 || MULTI_TILE_WORDS.has(w) || (w.length >= 4 && near.some((o) => nearWord(w, o)))));
+      // A tile's card line (its program's name, "Card", the masked last digits) may have one word read badly ("oetta").
+      return !odd.length || (odd.length === 1 && card && names.length > 0 && /\d{4,5}\W*$/.test(l));
+    });
+  }
+  // Within k letters of each other (k small), for a name's own words read by OCR with a slip or two.
+  function multiWithin(a, b, k) {
+    if (Math.abs(a.length - b.length) > k) return false;
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (Math.min(...cur) > k) return false;
+      prev = cur;
+    }
+    return prev[b.length] <= k;
+  }
+  // A tile page with nothing about prices or trips on it: no time (but the status bar), no money, no duration, no "+",
+  // "per", "/ night", "needed" or "earn".
+  function multiTileClean(lines) {
+    const bar = multiStatusBar(lines);
+    const unmasked = (l) => l.replace(/[+«»•*.=~-]{2,}\s*\d{4,5}\W*$/, ' ending'); // a card's masked digits, read as "++++12345"
+    return lines.map((l) => (l ? unmasked(l) : l)).every((l, i) => !l || i === bar || !(/\b\d{1,2}:\d{2}\b/.test(l) || /[$€£¥]\s?\d|\d\s?(?:usd|eur|gbp|cad|aud)\b/i.test(l)
+      || /\b\d+\s?h(?:rs?)?\b\s*\d*\s?m?|\b\d+\s?(?:hours?|mins?|minutes?)\b/i.test(l) || /\+/.test(l) || /\bper\b|\/\s*(?:night|stay|person)|\bneeded\b|\bearn/i.test(l)));
+  }
+  // A tile's own name line exactly ("Delta SkyMiles®", "Membership Rewards® Points": its own words, maybe two letters
+  // off each, and "Points"/"Miles" at the end — never another word: "YTD", "Pending", "MQDs", "needed"), and its
+  // dashboard marker right under it: "2 Accounts" (a bank's points), its own card with the last digits, or a loyalty
+  // number that is the one saved for that account. As { exactName, marker, cardOnly }.
+  function multiTileMarks(lines, rows, r) {
+    const own = multiOwnWords(r.id).words;
+    const words = normTier(String(r.nameText || '')).split(' ').filter(Boolean);
+    const nameLine = lines[r.nl] || '';
+    const ns = multiNames(nameLine.toLowerCase());
+    const n = ns.find((x) => x.id === r.id);
+    const j = ns.indexOf(n);
+    const seg = n ? nameLine.slice(n.at, j + 1 < ns.length ? ns[j + 1].at : nameLine.length) : '';
+    const tokens = normTier(seg).split(' ').filter(Boolean);
+    const exactName = !!n && tokens.every((w, k) => own.has(w) || (w.length >= 4 && [...own].some((o) => o.length >= 4 && multiWithin(w, o, 2)))
+      || (k === tokens.length - 1 && /^(?:points|miles)$/.test(w))) && words.length > 0;
+    const acct = (state.programs || []).filter((x) => catalogFor(x) && catalogFor(x).id === r.id);
+    const savedMember = acct.length === 1 ? (state.members || {})[acct[0].id] : null;
+    // The lines a tile's marker may be on: its own lines (stacked), or the lines under side-by-side names.
+    const from = r.nl + 1;
+    const to = rows.length > 1 && rows.every((x) => x.nl === r.nl) ? lines.length : r.ownEnd;
+    let accounts = false;
+    let cardLine = false;
+    let loyalty = false;
+    for (let i = from; i < to; i++) {
+      const l = lines[i];
+      if (!l) continue;
+      const ll = l.toLowerCase();
+      if (SCAN_ISSUER_IDS.has(r.id) && /\b\d{1,2}\s*[\/s]?\s*a?c{1,2}o{1,2}u?n?ts?\b/.test(ll)) accounts = true;
+      if (multiNames(ll).some((x) => x.id === r.id) && /\b[cg]ard\b/.test(ll) && /\d{4,5}\W*$/.test(l)) cardLine = true;
+      const digits = (l.match(/\d[\d -]{5,}\d/) || [''])[0].replace(/\D/g, '');
+      if (/\b(?:loyalty|member|account)\b/.test(ll) && digits && savedMember && multiSameMember(digits, savedMember)) loyalty = true;
+    }
+    return { exactName, marker: accounts || cardLine || loyalty, cardOnly: cardLine && !accounts && !loyalty };
+  }
   function findBalances(raw, voucherLines = []) {
     const text = cleanScanText(String(raw || '').replace(/[ \t]+[|•·][ \t]+/g, ' ; '));
     const lines = text.split('\n').map((l) => l.trim());
@@ -8169,6 +8338,13 @@ var siteLock = (function () {
       }
     }
     close();
+    // Read top to bottom as names over numbers, the page doesn't show two programs: tiles with the number above the
+    // name ("84,120" / "Membership Rewards Points" beside "18,450" / "Delta SkyMiles", or both read as one line each)
+    // are read that way instead. Paired by position only, so those rows wait.
+    if (new Set(rows.map((r) => r.id)).size < 2) {
+      const tiles = multiTiles(lines);
+      if (new Set(tiles.map((r) => r.id)).size >= 2) rows.splice(0, rows.length, ...tiles);
+    }
     // What each row still needs looked at, and whether the page is about two programs or more.
     const kept = [];
     for (const row of rows) {
@@ -8189,7 +8365,7 @@ var siteLock = (function () {
     // goes with which name, holds every row.
     const strict = multiStrict(lines);
     for (const row of kept) {
-      if (row.how === 'columns') continue;
+      if (row.how === 'columns' || row.how === 'above') continue;
       if (row.how === 'inline' ? !strict.line(row.li).some((c) => c.id === row.id && c.value === row.balance) : !strict.block(row)) row.check.push('grammar');
       if (!row.unit) row.check.push('unit'); // "balance 2,345": no unit, so it may be a card's dollars
       if (orphan && row.how !== 'inline') row.check.push('order');
@@ -8242,7 +8418,17 @@ var siteLock = (function () {
     const allowed = (l, i) => !l || used.has(i) || statusBar(l, i) || (!timed(l) && (multiChrome(l) || under(l, i) || heads(l, i)));
     const transfer = lines.some((l) => /\btransfer\w*|\bratio\b|\bminimum\b|\bpartners?\b|\b\d+\s?:\s?(?:\d(?!\d)|\d+\.\d+)|\b\d+\s+to\s+\d+\b/i.test(l) && !multiChrome(l));
     const stamp = lines.map((l) => (l ? multiStamp(l) : null)).find((x) => x && x.old);
-    const page = multiPage(lines) || (transfer ? 'transfer' : null) || (stamp ? 'stale' : null) || (lines.every(allowed) ? null : 'more');
+    // Rows paired by position already wait with their own reason; "more on the screen" is said only beside rows that
+    // could otherwise update by themselves.
+    const placed = kept.every((r) => r.how === 'columns' || r.how === 'above');
+    // A page of tiles only: whether every line is a tile's number or name, a tile's own extra line, or a plain heading
+    // (see multiTileShape) — what the card needs before saved balances may confirm the pairing (confirmedTiles).
+    if (kept.length && kept.every((r) => r.how === 'above')) {
+      const shape = multiTileShape(lines, kept);
+      const clean = multiTileClean(lines);
+      for (const r of kept) { r.tileOk = shape && clean; Object.assign(r, multiTileMarks(lines, kept, r)); }
+    }
+    const page = multiPage(lines) || (transfer ? 'transfer' : null) || (stamp ? 'stale' : null) || (placed || lines.every(allowed) ? null : 'more');
     if (page) for (const row of kept) { row.check.push(page); if (stamp) row.staleAt = stamp.at; }
     // A member number on the page that isn't one already saved for that program: maybe someone else's account, so
     // the row waits ("is this your account?"). One that matches what's saved stays as it is.
@@ -8252,7 +8438,7 @@ var siteLock = (function () {
       if (member && !saved.some((m) => multiSameMember(m, member))) { row.check.push('member'); row.memberShown = member; }
     }
     for (const row of kept) { row.check = [...new Set(row.check)]; delete row.worded; delete row.near; }
-    const exact = new Set(rows.filter((r) => kept.includes(r) && !r.check.includes('near')).map((r) => r.id));
+    const exact = new Set(rows.filter((r) => kept.includes(r) && (!r.check.includes('near') || r.how === 'above')).map((r) => r.id));
     return exact.size >= 2 ? kept : [];
   }
   // The balances of several programs on a screenshot (or pasted text): the reading that found the most programs, each
@@ -8264,11 +8450,12 @@ var siteLock = (function () {
     const passes = read.passes || [read];
     const lists = passes.map((pass) => {
       const rows = findBalances(pass.text, vouchers.filter((v) => !(v.check || []).includes('who')).flatMap((v) => v.lines || [])).filter((r) => !nums.has(String(r.balance)));
-      return new Set(rows.filter((r) => !r.check.includes('near')).map((r) => r.id)).size >= 2 ? rows : [];
+      return new Set(rows.filter((r) => !r.check.includes('near') || r.how === 'above').map((r) => r.id)).size >= 2 ? rows : [];
     });
     let best = -1;
     lists.forEach((rows, i) => {
-      const count = (list) => new Set(list.map((r) => r.id)).size * 10 + list.filter((r) => !r.check.length).length;
+      // …then the reading whose tiles have nothing else around them (see multiTileShape).
+      const count = (list) => new Set(list.map((r) => r.id)).size * 10 + list.filter((r) => !r.check.length).length + (list.length && list.every((r) => r.tileOk) ? 5 : 0);
       if (rows.length && (best < 0 || count(rows) > count(lists[best]))) best = i;
     });
     if (best < 0) return null;
@@ -9514,6 +9701,10 @@ var siteLock = (function () {
     // A card's benefits page ("Your card benefits … IHG Platinum Elite status") read as one program's account page,
     // showing a lower level than your account does: a card's level never lowers one, so it waits for you.
     if (own && vals.tierIndex >= 0 && heldAbove(p, vals.tierIndex) && benefitsPage(reading.text, found)) doubts.push(`this looks like a card’s benefits page, and your account shows a higher level than ${scanTiersFor(cid)[vals.tierIndex].name}`);
+    // Tiles with a number over a name (two or more, as on the Amex dashboard) that couldn't be read as several programs:
+    // the number taken as this program's may be another tile's, so the card asks.
+    const tiles = vals.balance !== undefined && playing.balancePick == null ? tileNumbers(reading.text) : [];
+    if (tiles.length >= 2 && tiles.some((v) => v !== vals.balance)) doubts.push('this page shows numbers over more than one name, so check this one is this program’s');
     if (found.unsure && vals.balance !== undefined && playing.balancePick == null) doubts.push(found.several ? 'this page shows more than one balance, so check this one’s yours' : 'the balance was hard to read, so check it');
     const adding = voucherTally(vouchers);
     doubts.push(...voucherDoubts(vouchers));
@@ -10046,6 +10237,7 @@ var siteLock = (function () {
     near: 'its name was hard to read — is it this program?',
     read: 'the number was hard to read — is it right?',
     grammar: 'there are other words around it — is the number this program’s balance?',
+    above: 'its number is above its name on the screen — is it this program’s?',
     order: 'the page’s layout doesn’t say which number goes with which name',
   };
   // Reasons that hold every row on the page, said once above them.
@@ -10056,9 +10248,45 @@ var siteLock = (function () {
     more: 'The screen has more on it than balances — check each row before updating it.',
     stale: '', // "This screen is from <date> — check it’s current." (showBalancesLoot)
   };
+  // Tiles paired by position, confirmed by your saved balances: a card dashboard's tiles only (each with its marker and
+  // its exact name, nothing about prices or trips on the page, nothing else on it: multiTileMarks, multiTileClean,
+  // multiTileShape); every tile's program on your list once with a saved balance; each number within 20% of it (so
+  // within the app's own no-doubt range) and of no other tile's; any member number read the one saved; a name read with
+  // a letter off fitting none of your other programs. Then the rows needn't wait.
+  const TILE_CONFIRMS = ['above', 'near', 'unit'];
+  function confirmedTiles(rows) {
+    if (rows.length < 2 || rows.length > 6 || !rows.every((r) => r.how === 'above' && r.tileOk && r.exactName && r.marker) || rows.some((r) => r.check.some((c) => !TILE_CONFIRMS.includes(c)))) return false;
+    const accounts = rows.map((r) => accountsIn(r.id));
+    if (accounts.some((a) => a.length !== 1) || new Set(rows.map((r) => r.id)).size !== rows.length) return false;
+    const saved = accounts.map((a) => state.balances[a[0].id]);
+    if (saved.some((v) => !(v > 0))) return false;
+    const fits = (v, was) => v >= was * 0.8 && v <= was * 1.2;
+    if (!rows.every((r, i) => fits(r.balance, saved[i]))) return false;
+    // Any number that would also fit another tile's account (a list shifted by one, two close balances): position
+    // isn't confirmed.
+    if (rows.some((r, i) => saved.some((was, j) => j !== i && fits(r.balance, was)))) return false;
+    if (rows.some((r, i) => r.member && !multiSameMember(r.member, state.members[accounts[i][0].id]))) return false;
+    // A tile known only by its card while its account has a member number saved, and none shown (a spouse's tile with
+    // its number cropped off): not confirmed.
+    if (rows.some((r, i) => r.cardOnly && state.members[accounts[i][0].id] && !r.member)) return false;
+    // A name read with a letter off: none of your other programs' names fits it too.
+    const others = (state.programs || []).filter((x) => catalogFor(x) && !rows.some((r) => r.id === catalogFor(x).id));
+    // Compared name to name: "Membership Rewarcs" against "Ultimate Rewards", "Skymilles" against "Skywards".
+    const nearName = (words, sign) => {
+      const parts = sign.split(' ');
+      return words.some((_, at) => parts.every((w, j) => words[at + j] && (words[at + j] === w || (w.length >= 5 && nearWord(words[at + j], w)))));
+    };
+    for (const r of rows.filter((x) => x.near)) {
+      const words = normTier(r.nameText || '').split(' ').filter(Boolean);
+      if (others.some((x) => (SCAN_SIGNS[catalogFor(x).id] || []).some((sg) => sg.length >= 5 && nearName(words, sg)))) return false;
+    }
+    return true;
+  }
   function balanceItems(rows) {
     const out = [];
-    for (const r of rows) {
+    const confirmed = confirmedTiles(rows);
+    for (const r0 of rows) {
+      const r = confirmed ? { ...r0, check: r0.check.filter((c) => !TILE_CONFIRMS.includes(c)) } : r0;
       const account = accountFor(r.id, r.member, null);
       const own = account.own;
       const p = own || programFromCatalog(CATALOG_BY_ID[r.id]);
