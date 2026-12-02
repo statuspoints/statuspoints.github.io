@@ -240,7 +240,7 @@ const lastToast = (a) => a.toasts[a.toasts.length - 1] || '';
   a.scheduleSave();
   a.flush();
   const saved = JSON.parse(store.get(KEY));
-  check('…and saved, with the shape number written', [saved.balances.hilton, saved.dataV], [2000, 1]);
+  check('…and saved, with the shape number written', [saved.balances.hilton, saved.dataV], [2000, 2]);
   check('…which reading leaves out of the tracker itself', 'dataV' in a.normalize(saved), false);
   const junk = app(device({ [KEY]: JSON.stringify(tracker({ dataV: 'abc' })) }));
   junk.state.balances.hilton = 3;
@@ -270,7 +270,7 @@ const lastToast = (a) => a.toasts[a.toasts.length - 1] || '';
 // People on this device: one tracker saved by a newer version blocks saving only that tracker, and says so on arrival.
 {
   const PEOPLE = 'status-tracker-people';
-  const bea = JSON.stringify(tracker({ dataV: 2, balances: { hilton: 777 } }));
+  const bea = JSON.stringify(tracker({ dataV: 3, balances: { hilton: 777 } }));
   const store = device({ [PEOPLE]: JSON.stringify({ active: 'me', list: [{ id: 'me', name: 'Alex' }, { id: 'b', name: 'Bea' }] }),
     [KEY]: JSON.stringify(tracker()), [`${KEY}:b`]: bea });
   const a = app(store);
@@ -283,7 +283,7 @@ const lastToast = (a) => a.toasts[a.toasts.length - 1] || '';
   a.scheduleSave();
   a.flush();
   const alex = JSON.parse(store.get(KEY));
-  check('…back to Alex (no shape number): an edit is saved, with the number', [(alex.vouchers || []).length, alex.dataV], [1, 1]);
+  check('…back to Alex (no shape number): an edit is saved, with the number', [(alex.vouchers || []).length, alex.dataV], [1, 2]);
   check('…with no Reload message for Alex', /newer version/.test(lastToast(a)), false);
   check('…and Bea’s tracker is still left as the newer version saved it', store.get(`${KEY}:b`), bea);
 }
@@ -291,13 +291,13 @@ const lastToast = (a) => a.toasts[a.toasts.length - 1] || '';
   // Opening the app on Bea, then switching to Alex: Alex's edits save.
   const PEOPLE = 'status-tracker-people';
   const store = device({ [PEOPLE]: JSON.stringify({ active: 'b', list: [{ id: 'me', name: 'Alex' }, { id: 'b', name: 'Bea' }] }),
-    [KEY]: JSON.stringify(tracker()), [`${KEY}:b`]: JSON.stringify(tracker({ dataV: 2 })) });
+    [KEY]: JSON.stringify(tracker()), [`${KEY}:b`]: JSON.stringify(tracker({ dataV: 3 })) });
   const a = app(store);
   a.switchPerson('me');
   a.state.balances.hilton = 4321;
   a.scheduleSave();
   a.flush();
-  check('opened on Bea (newer version’s data), then switched to Alex: Alex’s edit is saved', [storedBalance(store), JSON.parse(store.get(KEY)).dataV], [4321, 1]);
+  check('opened on Bea (newer version’s data), then switched to Alex: Alex’s edit is saved', [storedBalance(store), JSON.parse(store.get(KEY)).dataV], [4321, 2]);
 }
 
 // Another window running a newer version saves: this older window stops saving and asks to Reload.
@@ -331,7 +331,7 @@ const lastToast = (a) => a.toasts[a.toasts.length - 1] || '';
   const store = device({ [KEY]: JSON.stringify(tracker()) });
   const a = app(store);
   a.replaceTracker(a.normalize(tracker({ balances: { hilton: 555 } })), 'Tracker copied to this device');
-  const other = JSON.stringify({ ...JSON.parse(store.get(KEY)), vouchers: [{ id: 'v2', name: 'Lounge pass', exp: '2027-02-01' }], dataV: 1 });
+  const other = JSON.stringify({ ...JSON.parse(store.get(KEY)), vouchers: [{ id: 'v2', name: 'Lounge pass', exp: '2027-02-01' }], dataV: 2 });
   store.set(KEY, other);
   a.listeners.storage.forEach((fn) => fn({ key: KEY, newValue: other }));
   check('copied tracker, then another window saves a change: this window’s Undo goes', a.undo(), null);
@@ -342,7 +342,7 @@ const lastToast = (a) => a.toasts[a.toasts.length - 1] || '';
 {
   const a = app(device({ [KEY]: JSON.stringify(tracker()) }));
   await a.backUp();
-  check('a backup file carries the shape number', JSON.parse(a.file).data.dataV, 1);
+  check('a backup file carries the shape number', JSON.parse(a.file).data.dataV, 2);
   const link = await a.trackerLink();
   const b = app(device());
   b.location.hash = link.slice(link.indexOf('#'));
@@ -433,7 +433,7 @@ const lastToast = (a) => a.toasts[a.toasts.length - 1] || '';
   // Two people: Bea's tracker is a newer version's, Alex's isn't. Only Bea's exports wait for Reload.
   const PEOPLE = 'status-tracker-people';
   const store = device({ [PEOPLE]: JSON.stringify({ active: 'b', list: [{ id: 'me', name: 'Alex' }, { id: 'b', name: 'Bea' }] }),
-    [KEY]: JSON.stringify(tracker()), [`${KEY}:b`]: JSON.stringify(tracker({ dataV: 2 })) });
+    [KEY]: JSON.stringify(tracker()), [`${KEY}:b`]: JSON.stringify(tracker({ dataV: 3 })) });
   const a = app(store);
   await a.backUp();
   check('two people, Bea (newer version’s data) showing: no backup file', a.files, 0);

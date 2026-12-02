@@ -2511,7 +2511,7 @@ var siteLock = (function () {
   // learns a new stored field, card or program, and never lower it: an older copy of the app (still cached on a
   // device) that finds a higher number shows the data but never saves over it, and asks for a Reload instead, so
   // it can't drop what it doesn't know. Data with no number (saved before this) reads as always.
-  const DATA_V = 1;
+  const DATA_V = 2; // 2: DoorDash groceries & retail split into two $10 credits (an older copy mustn't save over them)
   const tooNew = (raw) => !!raw && typeof raw === 'object' && Number(raw.dataV) > DATA_V;
   let staleCopy = false; // a newer version saved this tracker: this copy must not overwrite it (see saveNow)
   const SAVE_DELAY = 400;
@@ -3263,7 +3263,8 @@ var siteLock = (function () {
       ['dining', 'Exclusive Tables dining', 150, 'half', 'calendar', 'Sapphire Reserve Exclusive Tables restaurants'],
       ['stubhub', 'StubHub / viagogo', 150, 'half', 'calendar', 'activate first; through 12/31/27'],
       ['doordash', 'DoorDash', 15, 'month', 'calendar', 'any order with DashPass, taken off at checkout ($5 restaurant-only before Oct 2026)'],
-      ['doordash-grocery', 'DoorDash groceries & retail', 20, 'month', 'calendar', 'two $10 promos on non-restaurant orders'],
+      ['doordash-grocery-1', 'DoorDash groceries & retail (1st order)', 10, 'month', 'calendar', 'one of two $10 promos a month on non-restaurant orders'],
+      ['doordash-grocery-2', 'DoorDash groceries & retail (2nd order)', 10, 'month', 'calendar', 'one of two $10 promos a month on non-restaurant orders'],
       ['lyft', 'Lyft', 10, 'month', 'calendar', 'in the Lyft app; not Wait & Save, bikes or scooters; through 9/30/27'],
       ['peloton', 'Peloton', 10, 'month', 'calendar', 'Peloton memberships through 2027; activate first'],
     ],
@@ -3275,7 +3276,8 @@ var siteLock = (function () {
       ['google', 'Google Workspace', 200, 'year', 'calendar', 'bought directly from Google Workspace; through 12/31/27'],
       ['giftcards', 'Curated gift cards', 50, 'half', 'calendar', 'gift cards at giftcards.com/reservebusiness'],
       ['doordash', 'DoorDash', 5, 'month', 'calendar', 'one restaurant order; with DashPass'],
-      ['doordash-grocery', 'DoorDash groceries & retail', 20, 'month', 'calendar', 'two $10 promos on separate non-restaurant orders'],
+      ['doordash-grocery-1', 'DoorDash groceries & retail (1st order)', 10, 'month', 'calendar', 'one of two $10 promos a month, on separate non-restaurant orders'],
+      ['doordash-grocery-2', 'DoorDash groceries & retail (2nd order)', 10, 'month', 'calendar', 'one of two $10 promos a month, on separate non-restaurant orders'],
       ['lyft', 'Lyft', 10, 'month', 'calendar', 'in the Lyft app'],
     ],
     'sapphire-preferred': [
@@ -4557,6 +4559,46 @@ var siteLock = (function () {
     return log;
   }
 
+  // Sapphire Reserve's and Sapphire Reserve for Business's DoorDash groceries & retail credit used to be one $20
+  // credit a month; it's two $10 promos now, each with its own boxes. What was saved for the old one (a tracker from
+  // before, an old backup or send link, or a copy of the app that hasn't updated yet) moves to the two, for each copy
+  // of the card: a month used → both used (with the mark and the day it was used), dollars used → the first promo
+  // first, the rest to the second ($15 → $10 and $5), not tracked → neither tracked. What the two have already stays
+  // (the more used wins), and the old credit goes.
+  const SPLIT_CREDITS = {
+    'sapphire-reserve:doordash-grocery': [['doordash-grocery-1', 10], ['doordash-grocery-2', 10]],
+    'sapphire-reserve-business:doordash-grocery': [['doordash-grocery-1', 10], ['doordash-grocery-2', 10]],
+  };
+  function splitOldCredits(s) {
+    const more = (a, b) => (a === true || b === true ? true : Math.max(a || 0, b || 0));
+    const maps = [s.creditsLog, s.creditsUsed, s.creditsUsedOn, s.creditsPartOn, s.creditsSkipped];
+    for (const key of new Set(maps.flatMap((map) => Object.keys(map)))) {
+      const [cardId, id] = key.split(/:(.*)/s);
+      const into = SPLIT_CREDITS[`${baseCardId(cardId)}:${id}`]; // (read while loading: creditId isn't set up yet)
+      if (!into) continue;
+      const keys = into.map(([to]) => `${cardId}:${to}`);
+      for (const [period, v] of Object.entries(s.creditsLog[key] || {})) {
+        let rest = v; // true, or the dollars still to share out
+        into.forEach(([, amount], i) => {
+          const share = rest === true || rest >= amount ? true : rest > 0 ? Math.round(rest * 100) / 100 : 0;
+          if (rest !== true) rest -= amount;
+          if (!share) return;
+          const log = s.creditsLog[keys[i]] || (s.creditsLog[keys[i]] = {});
+          log[period] = more(log[period], share);
+        });
+      }
+      for (const to of keys) {
+        if (s.creditsUsed[key] && !s.creditsUsed[to]) {
+          s.creditsUsed[to] = s.creditsUsed[key];
+          if (s.creditsUsedOn[key]) s.creditsUsedOn[to] = s.creditsUsedOn[key];
+        }
+        if (s.creditsPartOn[key] && !s.creditsPartOn[to] && Object.values(s.creditsLog[to] || {}).some((n) => typeof n === 'number')) s.creditsPartOn[to] = s.creditsPartOn[key];
+        if (s.creditsSkipped[key]) s.creditsSkipped[to] = true;
+      }
+      for (const map of maps) delete map[key];
+    }
+  }
+
   // Clean state from stored or imported JSON, or null if it isn't tracker data.
   function normalize(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -4600,6 +4642,7 @@ var siteLock = (function () {
     if (raw.creditsSkipped && typeof raw.creditsSkipped === 'object') { // credits you've chosen not to track
       for (const [k, v] of ownEntries(raw.creditsSkipped)) if (v === true && creditKeyKnown(k)) s.creditsSkipped[k] = true;
     }
+    splitOldCredits(s); // DoorDash groceries & retail, saved as one $20 credit, onto its two $10 promos
     if (raw.creditsKeep4 && typeof raw.creditsKeep4 === 'object') { // Bilt Palladium (or its second copy): kept 4% Bilt Cash
       for (const [k, v] of ownEntries(raw.creditsKeep4)) if (v === true && baseCardId(k) === 'bilt-palladium' && creditCardKnown(k)) s.creditsKeep4[k] = true;
     }

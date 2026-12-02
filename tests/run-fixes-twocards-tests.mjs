@@ -185,8 +185,8 @@ const runTimers = () => { for (const fn of shown.timers.splice(0)) fn(); };
 // 1. Due this month: Nov 1, 2026, Sapphire Reserve twice, Amex Gold and Delta Gold
 four();
 const NOV = [
-  [`${SR}:doordash`, 15], [`${SR}:doordash-grocery`, 20], [`${SR}:lyft`, 10], [`${SR}:peloton`, 10],
-  [`${SR2}:doordash`, 15], [`${SR2}:doordash-grocery`, 20], [`${SR2}:lyft`, 10], [`${SR2}:peloton`, 10],
+  [`${SR}:doordash`, 15], [`${SR}:doordash-grocery-1`, 10], [`${SR}:doordash-grocery-2`, 10], [`${SR}:lyft`, 10], [`${SR}:peloton`, 10],
+  [`${SR2}:doordash`, 15], [`${SR2}:doordash-grocery-1`, 10], [`${SR2}:doordash-grocery-2`, 10], [`${SR2}:lyft`, 10], [`${SR2}:peloton`, 10],
   ['amex-gold:dining', 10], ['amex-gold:uber', 10], ['amex-gold:dunkin', 7],
   ['delta-gold:rideshare', 10]];
 check('Nov 1: every monthly credit, for each copy, and nothing else', due(), NOV);
@@ -438,7 +438,7 @@ check('Undo: off again, the chip back', [state().cards, chips().includes('+ Amex
 page.querySelector('.cp-offer [data-cp-add-card="amex-gold"]').dispatch('click');
 page.querySelector('.cp-offer [data-cp-add-card="delta-gold"]').dispatch('click');
 page.querySelector('.cp-offer [data-cp-add-copy="sapphire-reserve"]').dispatch('click');
-check('Delta Gold and a second CSR the same way', [state().cards, state().cardCopies[SR], due().length], [[SR, 'amex-gold', 'delta-gold'], { name: '' }, 12]);
+check('Delta Gold and a second CSR the same way', [state().cards, state().cardCopies[SR], due().length], [[SR, 'amex-gold', 'delta-gold'], { name: '' }, 14]); // DoorDash groceries & retail is two promos on each copy
 check('…the second CSR’s chip is marked added too', page.querySelector('.cp-offer [data-cp-add-copy="sapphire-reserve"]').text, '✓ Second Sapphire Reserve');
 shown.toasts.at(-1).undo();
 check('…with Undo', [SR in state().cardCopies, page.querySelector('.cp-offer [data-cp-add-copy="sapphire-reserve"]').text], [false, '+ Second Sapphire Reserve']);
@@ -523,7 +523,7 @@ check('a person with no copies next to one with: their own', app.normalize({ pro
 check('credits as of: the month the whole table was last checked', app.CREDITS_AS_OF, 'November 2026');
 const table = (cardId) => app.CREDITS[cardId].map(([id, , amount, period, resets]) => [id, amount, period, resets, app.CREDIT_LAST_DAY[`${cardId}:${id}`] || null]);
 check('Sapphire Reserve money', table(SR), [['travel', 300, 'year', 'card', null], ['edit', 500, 'year', 'calendar', null], ['select-hotels', 250, 'year', 'calendar', '2026-12-31'], ['dining', 150, 'half', 'calendar', null],
-  ['stubhub', 150, 'half', 'calendar', '2027-12-31'], ['doordash', 15, 'month', 'calendar', null], ['doordash-grocery', 20, 'month', 'calendar', null], ['lyft', 10, 'month', 'calendar', '2027-09-30'], ['peloton', 10, 'month', 'calendar', '2027-12-31']]);
+  ['stubhub', 150, 'half', 'calendar', '2027-12-31'], ['doordash', 15, 'month', 'calendar', null], ['doordash-grocery-1', 10, 'month', 'calendar', null], ['doordash-grocery-2', 10, 'month', 'calendar', null], ['lyft', 10, 'month', 'calendar', '2027-09-30'], ['peloton', 10, 'month', 'calendar', '2027-12-31']]);
 check('Amex Gold money', table('amex-gold'), [['resy', 50, 'half', 'calendar', null], ['dining', 10, 'month', 'calendar', null], ['uber', 10, 'month', 'calendar', null], ['dunkin', 7, 'month', 'calendar', null]]);
 check('Delta Gold money', table('delta-gold'), [['stays', 100, 'year', 'calendar', null], ['rideshare', 10, 'month', 'calendar', null]]);
 const note = (cardId, id) => app.CREDITS[cardId].find((c) => c[0] === id)[5];
